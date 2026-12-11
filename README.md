@@ -8,7 +8,35 @@ sampling: a `cpu-clock` perf event on every online CPU, at
 
 The goal is to run the profiler with its own sampling disabled
 (`samples_per_second: 0`) and let this probe decide which processes are
-sampled. Process selection is not implemented yet.
+sampled. The eBPF program checks a PID map before handing over to the
+profiler, so unselected processes are neither unwound nor synchronized by the
+profiler.
+
+The first sample of an unknown process reports its PID to user space through a
+ring buffer; the probe asks a `Policy` once and stores the decision in the PID
+map. A `sched_process_free` tracepoint removes the PID when the process exits,
+so a reused PID is asked again.
+
+## Process selection
+
+`Policy` has the same method set as `dynamicprofiling.Policy` in the
+[Grafana fork](https://github.com/grafana/opentelemetry-ebpf-profiler), so
+existing implementations such as Alloy's `ServiceDiscoveryTargetsOnlyPolicy`
+work unchanged:
+
+```go
+type Policy interface {
+	ProfilingEnabled(process process.Process, containerID string) bool
+}
+
+probe := oncpuselector.NewProbe(cfg, policy)
+err := trc.Enable(ctx, probe)
+```
+
+Like in the fork, the policy is asked once per process and its answer holds
+until the process exits. The first sample of a process is used to discover it
+and is not reported. In the collector, without a `Policy`, the `pids` option
+selects fixed host PIDs.
 
 Reported sample type: `samples`/`count`, period `cpu`/`nanoseconds`
 (`1e9 / samples_per_second`), same as the profiler's CPU sampling.
@@ -19,6 +47,7 @@ Reported sample type: `samples`/`count`, period `cpu`/`nanoseconds`
 extensions:
   oncpu_selector:
     samples_per_second: 20
+    pids: [1234]  # host PIDs, used when no Policy is passed to NewProbe
 ```
 
 ## Build and run

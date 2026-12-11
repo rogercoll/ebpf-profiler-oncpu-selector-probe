@@ -11,7 +11,10 @@ import (
 	"fmt"
 
 	cebpf "github.com/cilium/ebpf"
+	"github.com/cilium/ebpf/link"
+	"github.com/cilium/ebpf/ringbuf"
 	"github.com/elastic/go-perf"
+	"golang.org/x/sys/unix"
 
 	"go.opentelemetry.io/collector/component"
 
@@ -28,13 +31,30 @@ var (
 
 type oncpuSelectorProbe struct {
 	cfg    *Config
+	policy Policy
 	coll   *cebpf.Collection
 	ref    *tracer.CollectTrampolineRef
 	events []*perf.Event
+	// exit removes exited processes from the PID map.
+	exit link.Link
+	// newPIDs is read by the selector until it is closed; served is closed
+	// once the selector returned.
+	newPIDs *ringbuf.Reader
+	served  chan struct{}
+}
+
+// NewProbe returns the probe for embedding the profiler as a library, e.g. in
+// Alloy, to be enabled with tracer.Enable. Only processes selected by policy
+// are sampled; a nil policy selects the pids of cfg.
+func NewProbe(cfg *Config, policy Policy) tracer.Probe {
+	if policy == nil {
+		policy = newPIDsPolicy(cfg.PIDs)
+	}
+	return &oncpuSelectorProbe{cfg: cfg, policy: policy}
 }
 
 func (sp *oncpuSelectorProbe) Probe() tracer.Probe {
-	return &oncpuSelectorProbe{cfg: sp.cfg}
+	return NewProbe(sp.cfg, nil)
 }
 
 func (sp *oncpuSelectorProbe) Start(_ context.Context, _ component.Host) error {
@@ -103,6 +123,23 @@ func (sp *oncpuSelectorProbe) Load(_ context.Context, _ tracer.ProbeRegistrar, p
 	}
 	sp.coll = coll
 
+	freeProg, err := processFreeProgram(coll)
+	if err != nil {
+		return err
+	}
+	if sp.exit, err = link.Tracepoint("sched", "sched_process_free", freeProg, nil); err != nil {
+		return fmt.Errorf("failed to attach to sched_process_free: %w", err)
+	}
+
+	if sp.newPIDs, err = ringbuf.NewReader(coll.Maps[oncpuSelectorMapOncpuSelectorNewPids]); err != nil {
+		return err
+	}
+	sp.served = make(chan struct{})
+	go func() {
+		defer close(sp.served)
+		newSelector(sp.policy).serve(sp.newPIDs, coll.Maps[oncpuSelectorMapOncpuSelectorPids])
+	}()
+
 	// Same perf event as the profiler's own sampling (tracer.attachToPerfEvents).
 	attr := new(perf.Attr)
 	attr.Options.Disabled = true
@@ -131,6 +168,23 @@ func (sp *oncpuSelectorProbe) Load(_ context.Context, _ tracer.ProbeRegistrar, p
 	return nil
 }
 
+// processFreeProgram returns the sched_process_free program matching the
+// tracepoint layout of the running kernel, which changed with Linux 6.16.
+func processFreeProgram(coll *cebpf.Collection) (*cebpf.Program, error) {
+	var uts unix.Utsname
+	if err := unix.Uname(&uts); err != nil {
+		return nil, err
+	}
+	var major, minor int
+	if _, err := fmt.Sscanf(unix.ByteSliceToString(uts.Release[:]), "%d.%d", &major, &minor); err != nil {
+		return nil, fmt.Errorf("failed to parse kernel version: %w", err)
+	}
+	if major > 6 || (major == 6 && minor >= 16) {
+		return coll.Programs[oncpuSelectorProgOncpuSelectorProcessFree], nil
+	}
+	return coll.Programs[oncpuSelectorProgOncpuSelectorProcessFreePre616], nil
+}
+
 func (sp *oncpuSelectorProbe) Unload() error {
 	for _, ev := range sp.events {
 		ev.Disable()
@@ -138,6 +192,16 @@ func (sp *oncpuSelectorProbe) Unload() error {
 	}
 	sp.events = nil
 
+	if sp.newPIDs != nil {
+		// Closing the reader makes the selector return.
+		sp.newPIDs.Close()
+		<-sp.served
+		sp.newPIDs = nil
+	}
+	if sp.exit != nil {
+		sp.exit.Close()
+		sp.exit = nil
+	}
 	if sp.coll != nil {
 		sp.coll.Close()
 		sp.coll = nil

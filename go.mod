@@ -16,6 +16,7 @@ require (
 	go.opentelemetry.io/collector/component v1.72.0
 	go.opentelemetry.io/collector/extension v1.72.0
 	go.opentelemetry.io/ebpf-profiler v0.0.202645
+	golang.org/x/sys v0.50.0
 )
 
 require (
@@ -73,7 +74,6 @@ require (
 	golang.org/x/mod v0.43.0 // indirect
 	golang.org/x/net v0.63.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
-	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/telemetry v0.0.0-20261116191925-e77a43154acb // indirect
 	golang.org/x/tools v0.53.1-0.20261126161324-9b1bd87ef490 // indirect
 	golang.org/x/vuln v1.8.0 // indirect

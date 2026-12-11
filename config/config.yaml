@@ -5,6 +5,8 @@
 extensions:
   oncpu_selector:
     samples_per_second: 20
+    # Host PIDs to sample, e.g. pgrep -f <name>. Nothing else is sampled.
+    pids: [3060]
 
 receivers:
   profiling:

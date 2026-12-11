@@ -7,9 +7,13 @@ import "fmt"
 //	extensions:
 //	  oncpu_selector:
 //	    samples_per_second: 20
+//	    pids: [1234]
 type Config struct {
 	// SamplesPerSecond matches the profiler's own samples_per_second.
 	SamplesPerSecond int `mapstructure:"samples_per_second"`
+	// PIDs are the host process IDs to sample when no Policy is passed to
+	// NewProbe; no other process is sampled.
+	PIDs []uint32 `mapstructure:"pids"`
 }
 
 func createDefaultConfig() *Config {
