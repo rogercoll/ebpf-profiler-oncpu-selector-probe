@@ -1,0 +1,27 @@
+# OpenTelemetry Collector configuration for the oncpu_selector extension.
+#
+# sudo ./dist/otelcol-oncpu-selector-probe --config=config/config.yaml --feature-gates=+service.profilesSupport
+
+extensions:
+  oncpu_selector:
+    samples_per_second: 20
+
+receivers:
+  profiling:
+    # The probe samples instead of the profiler.
+    samples_per_second: 0
+    probes:
+      - oncpu_selector
+
+exporters:
+  otlp_grpc:
+    endpoint: 0.0.0.0:4317
+    tls:
+      insecure: true
+
+service:
+  extensions: [oncpu_selector]
+  pipelines:
+    profiles:
+      receivers: [profiling]
+      exporters: [otlp_grpc]
