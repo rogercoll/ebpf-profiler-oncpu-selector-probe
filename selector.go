@@ -3,10 +3,12 @@
 package oncpuselector
 
 import (
+	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
 	"log/slog"
+	"time"
 
 	cebpf "github.com/cilium/ebpf"
 	"github.com/cilium/ebpf/ringbuf"
@@ -60,8 +62,9 @@ func newSelector(policy Policy) *selector {
 	}
 }
 
-// decide asks the policy once about pid. Like in the fork, the answer holds
-// until the process exits.
+// decide asks the policy about pid. Like in the fork, a selected process stays
+// selected until it exits, while a skipped one is asked again after the retry
+// interval (see retrySkipped).
 func (s *selector) decide(pid libpf.PID) uint8 {
 	pr := process.New(pid, pid)
 	if s.policy.ProfilingEnabled(pr, s.containerID(pr)) {
@@ -84,6 +87,42 @@ func (s *selector) serve(rd *ringbuf.Reader, pids *cebpf.Map) {
 		pid := binary.NativeEndian.Uint32(rec.RawSample)
 		if err := setDecision(pids, pid, s.decide(libpf.PID(pid))); err != nil {
 			slog.Warn("oncpu_selector: failed to store selection", "pid", pid, "error", err)
+		}
+	}
+}
+
+// retrySkipped removes the skipped entries of pids every interval until ctx is
+// done, so the next sample of those processes asks the policy again. Its answer
+// may have changed, e.g. once discovery delivers a process as a target.
+func retrySkipped(ctx context.Context, pids *cebpf.Map, interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+
+		var (
+			pid     uint32
+			state   uint8
+			skipped []uint32
+		)
+		it := pids.Iterate()
+		for it.Next(&pid, &state) {
+			if state == pidSkipped {
+				skipped = append(skipped, pid)
+			}
+		}
+		if err := it.Err(); err != nil {
+			// The kernel may change the map while iterating; retry next round.
+			slog.Debug("oncpu_selector: failed to list skipped PIDs", "error", err)
+		}
+		for _, pid := range skipped {
+			if err := pids.Delete(pid); err != nil && !errors.Is(err, cebpf.ErrKeyNotExist) {
+				slog.Warn("oncpu_selector: failed to retry skipped PID", "pid", pid, "error", err)
+			}
 		}
 	}
 }

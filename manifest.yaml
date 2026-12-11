@@ -1,13 +1,13 @@
 dist:
-  module: github.com/grafana/ebpf-profiler-oncpu-selector-probe/dist
+  module: github.com/rogercoll/ebpf-profiler-oncpu-selector-probe/dist
   name: otelcol-oncpu-selector-probe
   description: OpenTelemetry Collector with the oncpu_selector probe extension bundled in.
   version: dev
   output_path: ./dist
 
 extensions:
-  - gomod: github.com/grafana/ebpf-profiler-oncpu-selector-probe v0.0.0
-    import: github.com/grafana/ebpf-profiler-oncpu-selector-probe
+  - gomod: github.com/rogercoll/ebpf-profiler-oncpu-selector-probe v0.0.0
+    import: github.com/rogercoll/ebpf-profiler-oncpu-selector-probe
     name: oncpuselector
     path: .
 
@@ -25,5 +25,5 @@ providers:
   - gomod: go.opentelemetry.io/collector/confmap/provider/yamlprovider v1.68.0
 
 replaces:
-  # Local fork that allows samples_per_second: 0.
-  - go.opentelemetry.io/ebpf-profiler => ../../../rogercoll/opentelemetry-ebpf-profiler
+  # Fork branch that allows samples_per_second: 0, see the open PR.
+  - go.opentelemetry.io/ebpf-profiler => github.com/rogercoll/opentelemetry-ebpf-profiler v0.0.202650-0.20261211111809-cd3ccf50d857

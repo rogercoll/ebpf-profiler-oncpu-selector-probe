@@ -13,9 +13,9 @@ profiler, so unselected processes are neither unwound nor synchronized by the
 profiler.
 
 The first sample of an unknown process reports its PID to user space through a
-ring buffer; the probe asks a `Policy` once and stores the decision in the PID
-map. A `sched_process_free` tracepoint removes the PID when the process exits,
-so a reused PID is asked again.
+ring buffer; the probe asks a `Policy` and stores the decision in the PID map.
+A `sched_process_free` tracepoint removes the PID when the process exits, so a
+reused PID is asked again.
 
 ## Process selection
 
@@ -33,9 +33,10 @@ probe := oncpuselector.NewProbe(cfg, policy)
 err := trc.Enable(ctx, probe)
 ```
 
-Like in the fork, the policy is asked once per process and its answer holds
-until the process exits. The first sample of a process is used to discover it
-and is not reported. In the collector, without a `Policy`, the `pids` option
+Like in the fork, a selected process stays selected until it exits, while a
+skipped one is asked again every `retry_interval`: the policy may select it
+later, e.g. once discovery finds it as a target. The first sample of a process
+is used to discover it and is not reported. In the collector, without a `Policy`, the `pids` option
 selects fixed host PIDs.
 
 Reported sample type: `samples`/`count`, period `cpu`/`nanoseconds`
@@ -47,7 +48,8 @@ Reported sample type: `samples`/`count`, period `cpu`/`nanoseconds`
 extensions:
   oncpu_selector:
     samples_per_second: 20
-    pids: [1234]  # host PIDs, used when no Policy is passed to NewProbe
+    pids: [1234]          # host PIDs, used when no Policy is passed to NewProbe
+    retry_interval: 10s   # how often skipped processes are asked about again
 ```
 
 ## Build and run

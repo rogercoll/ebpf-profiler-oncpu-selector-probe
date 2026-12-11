@@ -1,4 +1,1 @@
 dist
-# bpf2go output, run make generate
-oncpuselector_*_bpfel.go
-oncpuselector_*_bpfel.o

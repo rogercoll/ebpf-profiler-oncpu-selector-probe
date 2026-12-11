@@ -1,6 +1,6 @@
 //go:build linux && (amd64 || arm64)
 
-package oncpuselector // import "github.com/grafana/ebpf-profiler-oncpu-selector-probe"
+package oncpuselector // import "github.com/rogercoll/ebpf-profiler-oncpu-selector-probe"
 
 import (
 	"context"

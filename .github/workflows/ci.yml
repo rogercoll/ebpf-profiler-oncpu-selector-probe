@@ -1,0 +1,81 @@
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ '**' ]
+
+permissions: read-all
+
+name: CI
+jobs:
+  generate:
+    name: generated eBPF objects
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Clone code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            internal/tools/go.sum
+      - name: Install Nix
+        uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+      # Regenerates with the clang pinned in the Makefile and fails if the
+      # committed loaders and objects differ from bpf/oncpu_selector.ebpf.c.
+      - name: check generate
+        run: |
+          make check-generate
+
+  unit-tests:
+    name: unit tests
+    strategy:
+      matrix:
+        os: [ubuntu-26.04, ubuntu-26.04-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Clone code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: test
+        run: |
+          go test -race ./...
+
+  code-base:
+    name: code base
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Clone code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            internal/tools/go.sum
+      - name: fmt
+        run: |
+          make fmt
+          git diff --exit-code || (echo 'Run "make fmt" and commit the changes.'; exit 1)
+      - name: lint
+        run: |
+          make lint
+      - name: vulncheck
+        run: |
+          make vulncheck
+      - name: build collector
+        run: |
+          make otelcol-oncpu-selector-probe

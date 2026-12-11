@@ -41,6 +41,8 @@ type oncpuSelectorProbe struct {
 	// once the selector returned.
 	newPIDs *ringbuf.Reader
 	served  chan struct{}
+	// stopRetry stops retrySkipped and waits for it to return.
+	stopRetry func()
 }
 
 // NewProbe returns the probe for embedding the profiler as a library, e.g. in
@@ -140,6 +142,17 @@ func (sp *oncpuSelectorProbe) Load(_ context.Context, _ tracer.ProbeRegistrar, p
 		newSelector(sp.policy).serve(sp.newPIDs, coll.Maps[oncpuSelectorMapOncpuSelectorPids])
 	}()
 
+	retryCtx, cancelRetry := context.WithCancel(context.Background())
+	retried := make(chan struct{})
+	go func() {
+		defer close(retried)
+		retrySkipped(retryCtx, coll.Maps[oncpuSelectorMapOncpuSelectorPids], sp.cfg.retryInterval())
+	}()
+	sp.stopRetry = func() {
+		cancelRetry()
+		<-retried
+	}
+
 	// Same perf event as the profiler's own sampling (tracer.attachToPerfEvents).
 	attr := new(perf.Attr)
 	attr.Options.Disabled = true
@@ -192,6 +205,10 @@ func (sp *oncpuSelectorProbe) Unload() error {
 	}
 	sp.events = nil
 
+	if sp.stopRetry != nil {
+		sp.stopRetry()
+		sp.stopRetry = nil
+	}
 	if sp.newPIDs != nil {
 		// Closing the reader makes the selector return.
 		sp.newPIDs.Close()
