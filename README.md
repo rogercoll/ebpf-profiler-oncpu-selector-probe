@@ -1,5 +1,12 @@
 # oncpu_selector probe
 
+This probe example shows how process filtering can be done without modifying
+the upstream profiler. The profiler only provides the extension probe API; the
+probe owns CPU sampling and drops unselected processes in eBPF before they reach
+the profiler, and the selection itself comes from a collector observer
+extension. Filtering logic, its configuration and where targets come from all
+stay outside the profiler.
+
 Experimental [OTel eBPF profiler](https://github.com/open-telemetry/opentelemetry-ebpf-profiler)
 probe extension that samples CPU stacks the same way as the profiler's own
 sampling: a `cpu-clock` perf event on every online CPU, at
@@ -47,6 +54,18 @@ extensions:
     include:              # strmatch.Config: strict or regexp, matched against the cgroup path
       - regexp: otel
       - strict: /system.slice/sshd.service
+
+receivers:
+  profiling:
+    samples_per_second: 0     # the probe samples instead of the profiler
+    probes: [oncpu_selector]
+
+service:
+  extensions: [cgroup_observer, oncpu_selector]
+  pipelines:
+    profiles:
+      receivers: [profiling]
+      exporters: [otlp_grpc]  # see config/config.yaml
 ```
 
 ## Build and run
