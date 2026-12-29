@@ -16,12 +16,9 @@ import (
 //
 // Used for safe lookups in a Collection or CollectionSpec.
 const (
-	oncpuSelectorMapOncpuSelectorNewPids            = "oncpu_selector_new_pids"
-	oncpuSelectorMapOncpuSelectorPids               = "oncpu_selector_pids"
-	oncpuSelectorMapOncpuSelectorTrampoline         = "oncpu_selector_trampoline"
-	oncpuSelectorProgOncpuSelectorPerfEvent         = "oncpu_selector_perf_event"
-	oncpuSelectorProgOncpuSelectorProcessFree       = "oncpu_selector_process_free"
-	oncpuSelectorProgOncpuSelectorProcessFreePre616 = "oncpu_selector_process_free_pre616"
+	oncpuSelectorMapOncpuSelectorContainers = "oncpu_selector_containers"
+	oncpuSelectorMapOncpuSelectorTrampoline = "oncpu_selector_trampoline"
+	oncpuSelectorProgOncpuSelectorPerfEvent = "oncpu_selector_perf_event"
 )
 
 // loadOncpuSelector returns the embedded CollectionSpec for oncpuSelector.
@@ -66,17 +63,14 @@ type oncpuSelectorSpecs struct {
 //
 // It can be passed ebpf.CollectionSpec.Assign.
 type oncpuSelectorProgramSpecs struct {
-	OncpuSelectorPerfEvent         *ebpf.ProgramSpec `ebpf:"oncpu_selector_perf_event"`
-	OncpuSelectorProcessFree       *ebpf.ProgramSpec `ebpf:"oncpu_selector_process_free"`
-	OncpuSelectorProcessFreePre616 *ebpf.ProgramSpec `ebpf:"oncpu_selector_process_free_pre616"`
+	OncpuSelectorPerfEvent *ebpf.ProgramSpec `ebpf:"oncpu_selector_perf_event"`
 }
 
 // oncpuSelectorMapSpecs contains maps before they are loaded into the kernel.
 //
 // It can be passed ebpf.CollectionSpec.Assign.
 type oncpuSelectorMapSpecs struct {
-	OncpuSelectorNewPids    *ebpf.MapSpec `ebpf:"oncpu_selector_new_pids"`
-	OncpuSelectorPids       *ebpf.MapSpec `ebpf:"oncpu_selector_pids"`
+	OncpuSelectorContainers *ebpf.MapSpec `ebpf:"oncpu_selector_containers"`
 	OncpuSelectorTrampoline *ebpf.MapSpec `ebpf:"oncpu_selector_trampoline"`
 }
 
@@ -106,15 +100,13 @@ func (o *oncpuSelectorObjects) Close() error {
 //
 // It can be passed to loadOncpuSelectorObjects or ebpf.CollectionSpec.LoadAndAssign.
 type oncpuSelectorMaps struct {
-	OncpuSelectorNewPids    *ebpf.Map `ebpf:"oncpu_selector_new_pids"`
-	OncpuSelectorPids       *ebpf.Map `ebpf:"oncpu_selector_pids"`
+	OncpuSelectorContainers *ebpf.Map `ebpf:"oncpu_selector_containers"`
 	OncpuSelectorTrampoline *ebpf.Map `ebpf:"oncpu_selector_trampoline"`
 }
 
 func (m *oncpuSelectorMaps) Close() error {
 	return _OncpuSelectorClose(
-		m.OncpuSelectorNewPids,
-		m.OncpuSelectorPids,
+		m.OncpuSelectorContainers,
 		m.OncpuSelectorTrampoline,
 	)
 }
@@ -129,16 +121,12 @@ type oncpuSelectorVariables struct {
 //
 // It can be passed to loadOncpuSelectorObjects or ebpf.CollectionSpec.LoadAndAssign.
 type oncpuSelectorPrograms struct {
-	OncpuSelectorPerfEvent         *ebpf.Program `ebpf:"oncpu_selector_perf_event"`
-	OncpuSelectorProcessFree       *ebpf.Program `ebpf:"oncpu_selector_process_free"`
-	OncpuSelectorProcessFreePre616 *ebpf.Program `ebpf:"oncpu_selector_process_free_pre616"`
+	OncpuSelectorPerfEvent *ebpf.Program `ebpf:"oncpu_selector_perf_event"`
 }
 
 func (p *oncpuSelectorPrograms) Close() error {
 	return _OncpuSelectorClose(
 		p.OncpuSelectorPerfEvent,
-		p.OncpuSelectorProcessFree,
-		p.OncpuSelectorProcessFreePre616,
 	)
 }
 

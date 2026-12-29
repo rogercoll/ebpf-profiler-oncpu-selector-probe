@@ -3,27 +3,41 @@
 package oncpuselector
 
 import (
+	"errors"
+	"os"
 	"testing"
 
 	cebpf "github.com/cilium/ebpf"
 )
 
-// The eBPF object must match what Load and the selector use.
+// The eBPF object must match what Load and containers use.
 func TestSpec(t *testing.T) {
 	spec, err := loadOncpuSelector()
 	if err != nil {
 		t.Fatal(err)
 	}
-	pids := spec.Maps[oncpuSelectorMapOncpuSelectorPids]
-	if pids.Type != cebpf.LRUHash || pids.KeySize != 4 || pids.ValueSize != 1 {
-		t.Errorf("unexpected PID map: type %v key %d value %d", pids.Type, pids.KeySize, pids.ValueSize)
+	m := spec.Maps[oncpuSelectorMapOncpuSelectorContainers]
+	if m.Type != cebpf.Hash || m.KeySize != containerIDLen || m.ValueSize != 1 {
+		t.Errorf("unexpected container map: type %v key %d value %d", m.Type, m.KeySize, m.ValueSize)
 	}
-	if typ := spec.Maps[oncpuSelectorMapOncpuSelectorNewPids].Type; typ != cebpf.RingBuf {
-		t.Errorf("new PIDs map: got %v, want ring buffer", typ)
+	if prog := spec.Programs[oncpuSelectorProgOncpuSelectorPerfEvent]; prog == nil || prog.Type != cebpf.PerfEvent {
+		t.Error("want a perf_event program")
 	}
-	for _, name := range []string{oncpuSelectorProgOncpuSelectorProcessFree, oncpuSelectorProgOncpuSelectorProcessFreePre616} {
-		if prog := spec.Programs[name]; prog == nil || prog.Type != cebpf.TracePoint {
-			t.Errorf("program %s: want a tracepoint", name)
-		}
+}
+
+// The program must pass the verifier and its CO-RE relocations must resolve
+// against the running kernel. Run with sudo go test.
+func TestLoad(t *testing.T) {
+	spec, err := loadOncpuSelector()
+	if err != nil {
+		t.Fatal(err)
 	}
+	coll, err := cebpf.NewCollection(spec)
+	if errors.Is(err, os.ErrPermission) {
+		t.Skip("needs CAP_BPF and CAP_PERFMON")
+	}
+	if err != nil {
+		t.Fatalf("%+v", err)
+	}
+	coll.Close()
 }

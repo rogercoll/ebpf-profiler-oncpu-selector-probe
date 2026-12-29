@@ -1,8 +1,9 @@
 //go:build linux && (amd64 || arm64)
 
 // Package oncpuselector provides an OTel eBPF profiler extension probe that
-// samples CPU stacks like the profiler's own sampling. It is meant to run with
-// the profiler's samples_per_second disabled, so the probe owns sampling.
+// samples CPU stacks like the profiler's own sampling, limited to the
+// containers reported by observer extensions. It is meant to run with the
+// profiler's samples_per_second disabled, so the probe owns sampling.
 package oncpuselector
 
 import (
@@ -11,12 +12,12 @@ import (
 	"fmt"
 
 	cebpf "github.com/cilium/ebpf"
-	"github.com/cilium/ebpf/link"
-	"github.com/cilium/ebpf/ringbuf"
 	"github.com/elastic/go-perf"
-	"golang.org/x/sys/unix"
 
 	"go.opentelemetry.io/collector/component"
+	"go.opentelemetry.io/collector/extension/extensioncapabilities"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/observer"
 
 	"go.opentelemetry.io/ebpf-profiler/collector"
 	"go.opentelemetry.io/ebpf-profiler/reporter/samples"
@@ -25,49 +26,72 @@ import (
 
 // Compile time check to make sure implementations satisfy the interfaces.
 var (
-	_ collector.ProbeExtension = (*oncpuSelectorProbe)(nil)
-	_ tracer.Probe             = (*oncpuSelectorProbe)(nil)
+	_ collector.ProbeExtension        = (*oncpuSelectorProbe)(nil)
+	_ tracer.Probe                    = (*oncpuSelectorProbe)(nil)
+	_ extensioncapabilities.Dependent = (*oncpuSelectorProbe)(nil)
 )
 
 type oncpuSelectorProbe struct {
-	cfg    *Config
-	policy Policy
-	coll   *cebpf.Collection
-	ref    *tracer.CollectTrampolineRef
-	events []*perf.Event
-	// exit removes exited processes from the PID map.
-	exit link.Link
-	// newPIDs is read by the selector until it is closed; served is closed
-	// once the selector returned.
-	newPIDs *ringbuf.Reader
-	served  chan struct{}
-	// stopRetry stops retrySkipped and waits for it to return.
-	stopRetry func()
-}
-
-// NewProbe returns the probe for embedding the profiler as a library, e.g. in
-// Alloy, to be enabled with tracer.Enable. Only processes selected by policy
-// are sampled; a nil policy selects the pids of cfg.
-func NewProbe(cfg *Config, policy Policy) tracer.Probe {
-	if policy == nil {
-		policy = newPIDsPolicy(cfg.PIDs)
-	}
-	return &oncpuSelectorProbe{cfg: cfg, policy: policy}
+	cfg *Config
+	// containerMap is created by Start and shared with the probe; containers
+	// fills it from the observers.
+	containerMap *cebpf.Map
+	containers   *containers
+	observables  []observer.Observable
+	coll         *cebpf.Collection
+	ref          *tracer.CollectTrampolineRef
+	events       []*perf.Event
 }
 
 func (sp *oncpuSelectorProbe) Probe() tracer.Probe {
-	return NewProbe(sp.cfg, nil)
+	return &oncpuSelectorProbe{cfg: sp.cfg, containerMap: sp.containerMap}
 }
 
-func (sp *oncpuSelectorProbe) Start(_ context.Context, _ component.Host) error {
+// Dependencies makes the collector start the observers first, as ListAndWatch
+// lists their endpoints right away.
+func (sp *oncpuSelectorProbe) Dependencies() []component.ID {
+	return sp.cfg.Observers
+}
+
+func (sp *oncpuSelectorProbe) Start(_ context.Context, host component.Host) error {
+	spec, err := loadOncpuSelector()
+	if err != nil {
+		return err
+	}
+	if sp.containerMap, err = cebpf.NewMap(spec.Maps[oncpuSelectorMapOncpuSelectorContainers]); err != nil {
+		return fmt.Errorf("oncpu_selector: failed to create container map: %w", err)
+	}
+	sp.containers.m = sp.containerMap
+
+	exts := host.GetExtensions()
+	for _, id := range sp.cfg.Observers {
+		obs, ok := exts[id].(observer.Observable)
+		if !ok {
+			return fmt.Errorf("oncpu_selector: %s is not an observer extension", id)
+		}
+		obs.ListAndWatch(sp.containers)
+		sp.observables = append(sp.observables, obs)
+	}
 	return nil
 }
 
 func (sp *oncpuSelectorProbe) Shutdown(_ context.Context) error {
+	for _, obs := range sp.observables {
+		obs.Unsubscribe(sp.containers)
+	}
+	sp.observables = nil
+	if sp.containerMap != nil {
+		err := sp.containerMap.Close()
+		sp.containerMap = nil
+		return err
+	}
 	return nil
 }
 
 func (sp *oncpuSelectorProbe) Load(_ context.Context, _ tracer.ProbeRegistrar, probeCtx *tracer.ProbeContext) (retErr error) {
+	if sp.containerMap == nil {
+		return errors.New("oncpu_selector: extension not started")
+	}
 	// The profiler does not call Unload if Load fails, so release everything
 	// that was acquired up to the point of failure.
 	defer func() {
@@ -118,40 +142,13 @@ func (sp *oncpuSelectorProbe) Load(_ context.Context, _ tracer.ProbeRegistrar, p
 	coll, err := cebpf.NewCollectionWithOptions(spec, cebpf.CollectionOptions{
 		MapReplacements: map[string]*cebpf.Map{
 			oncpuSelectorMapOncpuSelectorTrampoline: tailCallMap,
+			oncpuSelectorMapOncpuSelectorContainers: sp.containerMap,
 		},
 	})
 	if err != nil {
 		return err
 	}
 	sp.coll = coll
-
-	freeProg, err := processFreeProgram(coll)
-	if err != nil {
-		return err
-	}
-	if sp.exit, err = link.Tracepoint("sched", "sched_process_free", freeProg, nil); err != nil {
-		return fmt.Errorf("failed to attach to sched_process_free: %w", err)
-	}
-
-	if sp.newPIDs, err = ringbuf.NewReader(coll.Maps[oncpuSelectorMapOncpuSelectorNewPids]); err != nil {
-		return err
-	}
-	sp.served = make(chan struct{})
-	go func() {
-		defer close(sp.served)
-		newSelector(sp.policy).serve(sp.newPIDs, coll.Maps[oncpuSelectorMapOncpuSelectorPids])
-	}()
-
-	retryCtx, cancelRetry := context.WithCancel(context.Background())
-	retried := make(chan struct{})
-	go func() {
-		defer close(retried)
-		retrySkipped(retryCtx, coll.Maps[oncpuSelectorMapOncpuSelectorPids], sp.cfg.retryInterval())
-	}()
-	sp.stopRetry = func() {
-		cancelRetry()
-		<-retried
-	}
 
 	// Same perf event as the profiler's own sampling (tracer.attachToPerfEvents).
 	attr := new(perf.Attr)
@@ -181,23 +178,6 @@ func (sp *oncpuSelectorProbe) Load(_ context.Context, _ tracer.ProbeRegistrar, p
 	return nil
 }
 
-// processFreeProgram returns the sched_process_free program matching the
-// tracepoint layout of the running kernel, which changed with Linux 6.16.
-func processFreeProgram(coll *cebpf.Collection) (*cebpf.Program, error) {
-	var uts unix.Utsname
-	if err := unix.Uname(&uts); err != nil {
-		return nil, err
-	}
-	var major, minor int
-	if _, err := fmt.Sscanf(unix.ByteSliceToString(uts.Release[:]), "%d.%d", &major, &minor); err != nil {
-		return nil, fmt.Errorf("failed to parse kernel version: %w", err)
-	}
-	if major > 6 || (major == 6 && minor >= 16) {
-		return coll.Programs[oncpuSelectorProgOncpuSelectorProcessFree], nil
-	}
-	return coll.Programs[oncpuSelectorProgOncpuSelectorProcessFreePre616], nil
-}
-
 func (sp *oncpuSelectorProbe) Unload() error {
 	for _, ev := range sp.events {
 		ev.Disable()
@@ -205,20 +185,6 @@ func (sp *oncpuSelectorProbe) Unload() error {
 	}
 	sp.events = nil
 
-	if sp.stopRetry != nil {
-		sp.stopRetry()
-		sp.stopRetry = nil
-	}
-	if sp.newPIDs != nil {
-		// Closing the reader makes the selector return.
-		sp.newPIDs.Close()
-		<-sp.served
-		sp.newPIDs = nil
-	}
-	if sp.exit != nil {
-		sp.exit.Close()
-		sp.exit = nil
-	}
 	if sp.coll != nil {
 		sp.coll.Close()
 		sp.coll = nil

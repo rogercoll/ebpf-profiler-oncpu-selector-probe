@@ -3,10 +3,12 @@
 # sudo ./dist/otelcol-oncpu-selector-probe --config=config/config.yaml --feature-gates=+service.profilesSupport
 
 extensions:
+  docker_observer:
+    include_all_containers: true
   oncpu_selector:
     samples_per_second: 20
-    # Host PIDs to sample, e.g. pgrep -f <name>. Nothing else is sampled.
-    pids: [371145]
+    # Only the processes of the containers reported by these observers are sampled.
+    observers: [docker_observer]
 
 receivers:
   profiling:
@@ -22,7 +24,7 @@ exporters:
       insecure: true
 
 service:
-  extensions: [oncpu_selector]
+  extensions: [docker_observer, oncpu_selector]
   pipelines:
     profiles:
       receivers: [profiling]
