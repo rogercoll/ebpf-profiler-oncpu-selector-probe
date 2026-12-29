@@ -1,4 +1,4 @@
-# oncpu_selector probe
+# Oncpu eBPF Profiler Selector
 
 This probe example shows how process filtering can be done without modifying
 the upstream profiler. The profiler only provides the extension probe API; the
