@@ -3,12 +3,14 @@
 # sudo ./dist/otelcol-oncpu-selector-probe --config=config/config.yaml --feature-gates=+service.profilesSupport
 
 extensions:
-  docker_observer:
-    include_all_containers: true
+  cgroup_observer:
   oncpu_selector:
     samples_per_second: 20
-    # Only the processes of the containers reported by these observers are sampled.
-    observers: [docker_observer]
+    observers: [cgroup_observer]
+    # Only the processes of the cgroups matching these paths are sampled,
+    # e.g. /system.slice/otelcol.service or /system.slice/docker-<id>.scope.
+    include:
+      - regexp: otel
 
 receivers:
   profiling:
@@ -24,7 +26,7 @@ exporters:
       insecure: true
 
 service:
-  extensions: [docker_observer, oncpu_selector]
+  extensions: [cgroup_observer, oncpu_selector]
   pipelines:
     profiles:
       receivers: [profiling]

@@ -16,7 +16,7 @@ import (
 //
 // Used for safe lookups in a Collection or CollectionSpec.
 const (
-	oncpuSelectorMapOncpuSelectorContainers = "oncpu_selector_containers"
+	oncpuSelectorMapOncpuSelectorCgroups    = "oncpu_selector_cgroups"
 	oncpuSelectorMapOncpuSelectorTrampoline = "oncpu_selector_trampoline"
 	oncpuSelectorProgOncpuSelectorPerfEvent = "oncpu_selector_perf_event"
 )
@@ -70,7 +70,7 @@ type oncpuSelectorProgramSpecs struct {
 //
 // It can be passed ebpf.CollectionSpec.Assign.
 type oncpuSelectorMapSpecs struct {
-	OncpuSelectorContainers *ebpf.MapSpec `ebpf:"oncpu_selector_containers"`
+	OncpuSelectorCgroups    *ebpf.MapSpec `ebpf:"oncpu_selector_cgroups"`
 	OncpuSelectorTrampoline *ebpf.MapSpec `ebpf:"oncpu_selector_trampoline"`
 }
 
@@ -100,13 +100,13 @@ func (o *oncpuSelectorObjects) Close() error {
 //
 // It can be passed to loadOncpuSelectorObjects or ebpf.CollectionSpec.LoadAndAssign.
 type oncpuSelectorMaps struct {
-	OncpuSelectorContainers *ebpf.Map `ebpf:"oncpu_selector_containers"`
+	OncpuSelectorCgroups    *ebpf.Map `ebpf:"oncpu_selector_cgroups"`
 	OncpuSelectorTrampoline *ebpf.Map `ebpf:"oncpu_selector_trampoline"`
 }
 
 func (m *oncpuSelectorMaps) Close() error {
 	return _OncpuSelectorClose(
-		m.OncpuSelectorContainers,
+		m.OncpuSelectorCgroups,
 		m.OncpuSelectorTrampoline,
 	)
 }

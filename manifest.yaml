@@ -10,8 +10,10 @@ extensions:
     import: github.com/rogercoll/ebpf-profiler-oncpu-selector-probe
     name: oncpuselector
     path: .
-  - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/extension/observer/dockerobserver v0.167.0
-  - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/extension/observer/k8sobserver v0.167.0
+  - gomod: github.com/rogercoll/ebpf-profiler-oncpu-selector-probe v0.0.0
+    import: github.com/rogercoll/ebpf-profiler-oncpu-selector-probe/cgroupobserver
+    name: cgroupobserver
+    path: .
 
 receivers:
   - gomod: go.opentelemetry.io/ebpf-profiler v0.0.202645

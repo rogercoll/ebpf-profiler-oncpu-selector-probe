@@ -2,7 +2,8 @@
 
 // Package oncpuselector provides an OTel eBPF profiler extension probe that
 // samples CPU stacks like the profiler's own sampling, limited to the
-// containers reported by observer extensions. It is meant to run with the
+// cgroups reported by observer extensions that match its include filters. It
+// is meant to run with the
 // profiler's samples_per_second disabled, so the probe owns sampling.
 package oncpuselector
 
@@ -33,18 +34,18 @@ var (
 
 type oncpuSelectorProbe struct {
 	cfg *Config
-	// containerMap is created by Start and shared with the probe; containers
+	// cgroupMap is created by Start and shared with the probe; cgroups
 	// fills it from the observers.
-	containerMap *cebpf.Map
-	containers   *containers
-	observables  []observer.Observable
-	coll         *cebpf.Collection
-	ref          *tracer.CollectTrampolineRef
-	events       []*perf.Event
+	cgroupMap   *cebpf.Map
+	cgroups     *cgroups
+	observables []observer.Observable
+	coll        *cebpf.Collection
+	ref         *tracer.CollectTrampolineRef
+	events      []*perf.Event
 }
 
 func (sp *oncpuSelectorProbe) Probe() tracer.Probe {
-	return &oncpuSelectorProbe{cfg: sp.cfg, containerMap: sp.containerMap}
+	return &oncpuSelectorProbe{cfg: sp.cfg, cgroupMap: sp.cgroupMap}
 }
 
 // Dependencies makes the collector start the observers first, as ListAndWatch
@@ -58,10 +59,10 @@ func (sp *oncpuSelectorProbe) Start(_ context.Context, host component.Host) erro
 	if err != nil {
 		return err
 	}
-	if sp.containerMap, err = cebpf.NewMap(spec.Maps[oncpuSelectorMapOncpuSelectorContainers]); err != nil {
-		return fmt.Errorf("oncpu_selector: failed to create container map: %w", err)
+	if sp.cgroupMap, err = cebpf.NewMap(spec.Maps[oncpuSelectorMapOncpuSelectorCgroups]); err != nil {
+		return fmt.Errorf("oncpu_selector: failed to create cgroup map: %w", err)
 	}
-	sp.containers.m = sp.containerMap
+	sp.cgroups.m = sp.cgroupMap
 
 	exts := host.GetExtensions()
 	for _, id := range sp.cfg.Observers {
@@ -69,7 +70,7 @@ func (sp *oncpuSelectorProbe) Start(_ context.Context, host component.Host) erro
 		if !ok {
 			return fmt.Errorf("oncpu_selector: %s is not an observer extension", id)
 		}
-		obs.ListAndWatch(sp.containers)
+		obs.ListAndWatch(sp.cgroups)
 		sp.observables = append(sp.observables, obs)
 	}
 	return nil
@@ -77,19 +78,19 @@ func (sp *oncpuSelectorProbe) Start(_ context.Context, host component.Host) erro
 
 func (sp *oncpuSelectorProbe) Shutdown(_ context.Context) error {
 	for _, obs := range sp.observables {
-		obs.Unsubscribe(sp.containers)
+		obs.Unsubscribe(sp.cgroups)
 	}
 	sp.observables = nil
-	if sp.containerMap != nil {
-		err := sp.containerMap.Close()
-		sp.containerMap = nil
+	if sp.cgroupMap != nil {
+		err := sp.cgroupMap.Close()
+		sp.cgroupMap = nil
 		return err
 	}
 	return nil
 }
 
 func (sp *oncpuSelectorProbe) Load(_ context.Context, _ tracer.ProbeRegistrar, probeCtx *tracer.ProbeContext) (retErr error) {
-	if sp.containerMap == nil {
+	if sp.cgroupMap == nil {
 		return errors.New("oncpu_selector: extension not started")
 	}
 	// The profiler does not call Unload if Load fails, so release everything
@@ -142,7 +143,7 @@ func (sp *oncpuSelectorProbe) Load(_ context.Context, _ tracer.ProbeRegistrar, p
 	coll, err := cebpf.NewCollectionWithOptions(spec, cebpf.CollectionOptions{
 		MapReplacements: map[string]*cebpf.Map{
 			oncpuSelectorMapOncpuSelectorTrampoline: tailCallMap,
-			oncpuSelectorMapOncpuSelectorContainers: sp.containerMap,
+			oncpuSelectorMapOncpuSelectorCgroups:    sp.cgroupMap,
 		},
 	})
 	if err != nil {

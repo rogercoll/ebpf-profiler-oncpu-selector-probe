@@ -7,6 +7,7 @@ import (
 
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/extension"
+	"go.opentelemetry.io/collector/strmatch"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/observer"
 )
@@ -21,8 +22,9 @@ func NewFactory() extension.Factory {
 }
 
 func createExtension(_ context.Context, set extension.Settings, cfg component.Config) (extension.Extension, error) {
+	c := cfg.(*Config)
 	return &oncpuSelectorProbe{
-		cfg:        cfg.(*Config),
-		containers: newContainers(observer.NotifyID(set.ID.String()), set.Logger),
+		cfg:     c,
+		cgroups: newCgroups(observer.NotifyID(set.ID.String()), strmatch.New(c.Include), set.Logger),
 	}, nil
 }

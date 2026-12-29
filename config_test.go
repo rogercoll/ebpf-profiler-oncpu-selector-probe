@@ -1,12 +1,25 @@
 package oncpuselector
 
-import "testing"
+import (
+	"testing"
+
+	"go.opentelemetry.io/collector/strmatch"
+)
 
 func TestValidate(t *testing.T) {
-	for samples, wantErr := range map[int]bool{20: false, 1: false, 0: true, -1: true} {
-		err := (&Config{SamplesPerSecond: samples}).Validate()
-		if (err != nil) != wantErr {
-			t.Errorf("samples_per_second %d: got err %v, want err %v", samples, err, wantErr)
+	include := []strmatch.Config{{Regex: "otel"}}
+	for name, tc := range map[string]struct {
+		cfg     Config
+		wantErr bool
+	}{
+		"valid":              {Config{SamplesPerSecond: 20, Include: include}, false},
+		"zero samples":       {Config{SamplesPerSecond: 0, Include: include}, true},
+		"no include":         {Config{SamplesPerSecond: 20}, true},
+		"invalid include":    {Config{SamplesPerSecond: 20, Include: []strmatch.Config{{Regex: "("}}}, true},
+		"empty include item": {Config{SamplesPerSecond: 20, Include: []strmatch.Config{{}}}, true},
+	} {
+		if err := tc.cfg.Validate(); (err != nil) != tc.wantErr {
+			t.Errorf("%s: got err %v, want err %v", name, err, tc.wantErr)
 		}
 	}
 }

@@ -9,6 +9,7 @@ require (
 	go.opentelemetry.io/collector/component v1.73.0
 	go.opentelemetry.io/collector/extension v1.73.0
 	go.opentelemetry.io/collector/extension/extensioncapabilities v0.167.0
+	go.opentelemetry.io/collector/strmatch v0.167.0
 	go.opentelemetry.io/ebpf-profiler v0.0.202645
 	go.uber.org/zap v1.28.0
 )
