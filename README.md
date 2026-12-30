@@ -17,7 +17,38 @@ The goal is to run the profiler with its own sampling disabled
 (`samples_per_second: 0`) and let this probe decide which processes are
 sampled. The eBPF program checks the cgroup of the sampled task before handing
 over to the profiler, so unselected processes are neither unwound nor
-synchronized by the profiler.
+synchronized by the profiler: no interpreter is attached to them and no remote
+memory is read.
+
+## Background
+
+The profiler samples every process on the host and has no option to select
+which processes are profiled. Filtering in the profiler core was requested and
+discussed several times ([#95], [#358], [#955], [#1009], [#1249], [#1956],
+[#2036]): choosing which PID namespace or which definition of a container to
+use is a long-lasting decision, every filter adds maintenance cost and attack
+surface, and filtering at the reporter level doesn't avoid the unwinding and
+symbolization that happen before it. The Profiling SIG agreed to do the
+selection in a probe instead ([summary]), which only needed
+`samples_per_second: 0` in the profiler ([#2219]).
+
+Per-process views stay correct with a selection, while host-wide views (e.g.
+% of host CPU) only cover the selected processes. Profiles don't say which
+processes were left out.
+
+The selection is not limited to CPU sampling: any probe can check the task in
+eBPF before calling the collect trampoline, e.g. to collect off-CPU or
+allocation stacks only for the selected processes.
+
+[#95]: https://github.com/open-telemetry/opentelemetry-ebpf-profiler/issues/95
+[#358]: https://github.com/open-telemetry/opentelemetry-ebpf-profiler/issues/358
+[#955]: https://github.com/open-telemetry/opentelemetry-ebpf-profiler/pull/955
+[#1009]: https://github.com/open-telemetry/opentelemetry-ebpf-profiler/issues/1009
+[#1249]: https://github.com/open-telemetry/opentelemetry-ebpf-profiler/pull/1249
+[#1956]: https://github.com/open-telemetry/opentelemetry-ebpf-profiler/issues/1956
+[#2036]: https://github.com/open-telemetry/opentelemetry-ebpf-profiler/pull/2036
+[#2219]: https://github.com/open-telemetry/opentelemetry-ebpf-profiler/pull/2219
+[summary]: https://github.com/open-telemetry/opentelemetry-ebpf-profiler/pull/2036#issuecomment-7618616377
 
 ## Process selection
 
